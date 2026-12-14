@@ -48,11 +48,45 @@ function formatIranTime(date: Date): string {
   }
 }
 
+function applyBookingCors(req: Request, res: Response): void {
+  const origin = req.headers.origin;
+  if (!origin) return;
+
+  const configured = (process.env.ALLOWED_ORIGIN ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  let isAllowed = configured.includes(origin);
+  if (!isAllowed && configured.length === 0) {
+    try {
+      const parsed = new URL(origin);
+      isAllowed =
+        parsed.protocol === 'https:' && parsed.hostname.endsWith('.github.io');
+    } catch {
+      isAllowed = false;
+    }
+  }
+
+  if (isAllowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  }
+}
+
 async function startDevServer() {
   const app = express();
   app.use(express.json({ limit: '16kb' }));
 
+  app.options('/api/bookings', (req: Request, res: Response) => {
+    applyBookingCors(req, res);
+    res.status(204).end();
+  });
+
   app.post('/api/bookings', async (req: Request, res: Response) => {
+    applyBookingCors(req, res);
     const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
     const chatId = process.env.TELEGRAM_CHAT_ID?.trim() || '';
 

@@ -112,8 +112,14 @@ export default function LiquidGlassBooking() {
 
     const safeYear = Math.min(1450, Math.max(1400, today.year));
 
+    const apiBase = (
+      (import.meta.env.VITE_BOOKING_API_URL as string | undefined) ?? ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+
     try {
-      const response = await fetch('/api/bookings', {
+      const response = await fetch(`${apiBase}/api/bookings`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

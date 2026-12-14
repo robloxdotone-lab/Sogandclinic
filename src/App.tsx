@@ -1,3 +1,4 @@
+import heroBg from './assets/images/liquid_glass_skincare_bg_1797265096569.jpg';
 import CherryBlossomRain from './components/CherryBlossomRain';
 import CustomerReviews from './components/CustomerReviews';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -17,7 +18,7 @@ export default function App() {
             className="absolute inset-0 pointer-events-none select-none"
           >
             <img
-              src="/src/assets/images/liquid_glass_skincare_bg_1797265096569.jpg"
+              src={heroBg}
               alt=""
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center scale-105 opacity-95"
