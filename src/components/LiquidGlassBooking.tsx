@@ -116,13 +116,20 @@ export default function LiquidGlassBooking() {
       (import.meta.env.VITE_BOOKING_API_URL as string | undefined) ?? ''
     )
       .trim()
-      .replace(/\/+$/, '');
+      .replace(/\/+$/, '')
+      .replace(/\/api\/bookings$/, '');
+
+    const isAppsScript = /^https:\/\/script\.google\.com\/macros\//i.test(apiBase);
+    const endpoint = isAppsScript ? apiBase : `${apiBase}/api/bookings`;
 
     try {
-      const response = await fetch(`${apiBase}/api/bookings`, {
+      const response = await fetch(endpoint, {
         method: 'POST',
+        redirect: 'follow',
         headers: {
-          'Content-Type': 'application/json',
+          'Content-Type': isAppsScript
+            ? 'text/plain;charset=utf-8'
+            : 'application/json',
         },
         body: JSON.stringify({
           treatment,
@@ -148,7 +155,7 @@ export default function LiquidGlassBooking() {
         return;
       }
 
-      if (!response.ok) {
+      if (!response.ok || data.error) {
         setIsSubmitting(false);
         setSubmitError(data.error || 'ثبت نوبت با خطا مواجه شد.');
         return;

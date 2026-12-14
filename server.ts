@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import type { Request, Response } from 'express';
@@ -48,14 +49,22 @@ function formatIranTime(date: Date): string {
   }
 }
 
+function normalizeOrigin(value: string): string | null {
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+
 function applyBookingCors(req: Request, res: Response): void {
   const origin = req.headers.origin;
   if (!origin) return;
 
   const configured = (process.env.ALLOWED_ORIGIN ?? '')
     .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
+    .map((item) => normalizeOrigin(item.trim()))
+    .filter((item): item is string => Boolean(item));
 
   let isAllowed = configured.includes(origin);
   if (!isAllowed && configured.length === 0) {
@@ -71,7 +80,7 @@ function applyBookingCors(req: Request, res: Response): void {
   if (isAllowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   }
 }
@@ -79,6 +88,11 @@ function applyBookingCors(req: Request, res: Response): void {
 async function startDevServer() {
   const app = express();
   app.use(express.json({ limit: '16kb' }));
+
+  app.get('/api/health', (req: Request, res: Response) => {
+    applyBookingCors(req, res);
+    res.status(200).json({ ok: true });
+  });
 
   app.options('/api/bookings', (req: Request, res: Response) => {
     applyBookingCors(req, res);
@@ -196,9 +210,16 @@ async function startDevServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+    }
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      if (fs.existsSync(indexHtmlPath)) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      res.status(200).json({ ok: true, endpoint: '/api/bookings' });
     });
   }
 
