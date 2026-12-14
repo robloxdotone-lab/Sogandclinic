@@ -1,0 +1,100 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'benyaminsohbatloo@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidBookingData(d) {
+      return d.treatment is string
+        && d.treatment.size() >= 3
+        && d.treatment.size() <= 40
+        && d.treatment in ['فشیال', 'درما پیلینگ', 'پاکسازی پوست']
+        && d.year is int
+        && d.year >= 1400
+        && d.year <= 1450
+        && d.month is int
+        && d.month >= 1
+        && d.month <= 12
+        && d.day is int
+        && d.day >= 1
+        && d.day <= 31
+        && d.fullName is string
+        && d.fullName.size() >= 3
+        && d.fullName.size() <= 80
+        && d.mobile is string
+        && d.mobile.size() == 11
+        && d.mobile.matches('^09[0-9]{9}$')
+        && d.status is string
+        && d.status in ['pending', 'confirmed', 'completed', 'cancelled']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidBookingCreate(d) {
+      return d.keys().hasAll(['treatment', 'year', 'month', 'day', 'fullName', 'mobile', 'status', 'createdAt'])
+        && d.keys().hasOnly(['treatment', 'year', 'month', 'day', 'fullName', 'mobile', 'status', 'createdAt'])
+        && isValidBookingData(d)
+        && d.status == 'pending'
+        && d.createdAt == request.time;
+    }
+
+    function isValidBookingUpdate(d) {
+      return d.keys().hasAll(['treatment', 'year', 'month', 'day', 'fullName', 'mobile', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['treatment', 'year', 'month', 'day', 'fullName', 'mobile', 'status', 'createdAt', 'updatedAt'])
+        && isValidBookingData(d)
+        && d.updatedAt is timestamp
+        && d.updatedAt == request.time;
+    }
+
+    match /bookings/{bookingId} {
+      // Strict PII Isolation: only verified admin may read or list bookings
+      allow get: if isValidId(bookingId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Public appointment submission with strict schema & timestamp validation
+      allow create: if isValidId(bookingId) && isValidBookingCreate(incoming());
+
+      // Action-based update strictly restricted to verified admin changing status + updatedAt
+      allow update: if isValidId(bookingId)
+        && isAdmin()
+        && isValidBookingUpdate(incoming())
+        && incoming().createdAt == existing().createdAt
+        && (
+          (existing().status != 'completed' && existing().status != 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list, create, update, delete: if false;
+    }
+  }
+}

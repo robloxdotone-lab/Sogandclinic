@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "Booking": {
+      "title": "Booking",
+      "description": "Skincare clinic appointment reservation submitted by a customer",
+      "type": "object",
+      "properties": {
+        "treatment": {
+          "type": "string",
+          "enum": ["فشیال", "درما پیلینگ", "پاکسازی پوست"],
+          "description": "Selected skincare treatment"
+        },
+        "year": {
+          "type": "integer",
+          "description": "Jalali year"
+        },
+        "month": {
+          "type": "integer",
+          "description": "Jalali month (1-12)"
+        },
+        "day": {
+          "type": "integer",
+          "description": "Jalali day (1-31)"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Customer full name"
+        },
+        "mobile": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^09[0-9]{9}$",
+          "description": "Normalized Iranian mobile number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "completed", "cancelled"],
+          "description": "Reservation status managed by admin"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last admin status update"
+        }
+      },
+      "required": [
+        "treatment",
+        "year",
+        "month",
+        "day",
+        "fullName",
+        "mobile",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/bookings/{bookingId}": {
+      "schema": {
+        "$ref": "#/entities/Booking"
+      },
+      "description": "Customer appointment reservations; public create-only, strictly admin-only read/update/delete"
+    }
+  }
+}

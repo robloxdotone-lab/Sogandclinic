@@ -1,0 +1,8 @@
+{
+  "name": "رزرو خدمات پوست",
+  "description": "رزرو آنلاین نوبت فشیال، درما پیلینگ و پاکسازی پوست با تقویم شمسی و نظرات مشتریان",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
