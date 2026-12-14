@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
@@ -34,6 +34,8 @@ const STATUS_LABELS: Record<BookingStatus, string> = {
   cancelled: 'لغو شده',
 };
 
+const POLL_INTERVAL_MS = 5000;
+
 function playNotificationChime() {
   try {
     const AudioCtx =
@@ -58,6 +60,24 @@ function playNotificationChime() {
   }
 }
 
+function triggerBrowserNotification(item: AdminBookingItem) {
+  if (
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    Notification.permission === 'granted'
+  ) {
+    try {
+      new Notification('نوبت جدید ثبت شد | کلینیک سوگند', {
+        body: `${item.fullName} · ${item.treatment} · ${toPersianDigits(
+          item.day
+        )} ${JALALI_MONTHS[item.month - 1]} · ${toPersianDigits(item.mobile)}`,
+      });
+    } catch {
+      // Ignore restricted browser frames
+    }
+  }
+}
+
 export default function HiddenAdminPanel() {
   // Token kept strictly in JS/React memory (never localStorage/sessionStorage)
   const [token, setToken] = useState<string | null>(null);
@@ -71,6 +91,7 @@ export default function HiddenAdminPanel() {
 
   const [bookings, setBookings] = useState<AdminBookingItem[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<'all' | BookingStatus>('all');
   const [liveAlert, setLiveAlert] = useState<AdminBookingItem | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<
@@ -81,6 +102,9 @@ export default function HiddenAdminPanel() {
     }
     return Notification.permission;
   });
+
+  const initializedIdsRef = useRef(false);
+  const knownIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -107,128 +131,99 @@ export default function HiddenAdminPanel() {
     };
   }, []);
 
-  const fetchBookings = useCallback(async (activeToken: string) => {
-    setLoadingBookings(true);
-    try {
-      const res = await fetch('/api/admin/bookings', {
-        headers: {
-          Authorization: `Bearer ${activeToken}`,
-        },
-      });
-      if (res.status === 401) {
-        setToken(null);
-        setAuthError('نشست مدیریت منقضی شد. دوباره وارد شوید.');
-        return;
+  const syncBookings = useCallback(
+    async (activeToken: string, isInitial: boolean) => {
+      if (isInitial) {
+        setLoadingBookings(true);
       }
-      if (res.ok) {
-        const data = (await res.json()) as { bookings: AdminBookingItem[] };
-        setBookings(data.bookings ?? []);
-      }
-    } finally {
-      setLoadingBookings(false);
-    }
-  }, []);
 
-  // Load initial list & subscribe to live Bearer-authenticated SSE push stream
-  useEffect(() => {
-    if (!token) return;
-    void fetchBookings(token);
-
-    const abortController = new AbortController();
-    let reconnectTimer: number | null = null;
-
-    async function connectStream(activeToken: string) {
       try {
-        const res = await fetch('/api/admin/stream', {
+        const res = await fetch('/api/admin/bookings', {
           headers: {
             Authorization: `Bearer ${activeToken}`,
           },
-          signal: abortController.signal,
         });
 
         if (res.status === 401) {
           setToken(null);
+          setAuthError('نشست مدیریت منقضی شد. دوباره وارد شوید.');
           return;
         }
-        if (!res.ok || !res.body) {
-          throw new Error('Stream unavailable');
+
+        const data = (await res.json()) as {
+          bookings?: AdminBookingItem[];
+          error?: string;
+        };
+
+        if (!res.ok) {
+          setFetchError(data.error || 'خطا در دریافت لیست نوبت‌ها.');
+          return;
         }
 
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
+        setFetchError(null);
+        const items = data.bookings ?? [];
 
-        while (!abortController.signal.aborted) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const blocks = buffer.split('\n\n');
-          buffer = blocks.pop() ?? '';
-
-          for (const block of blocks) {
-            const lines = block.split('\n');
-            let eventName = '';
-            let dataLine = '';
-            for (const line of lines) {
-              if (line.startsWith('event:')) {
-                eventName = line.slice('event:'.length).trim();
-              } else if (line.startsWith('data:')) {
-                dataLine = line.slice('data:'.length).trim();
-              }
+        if (!initializedIdsRef.current) {
+          knownIdsRef.current = new Set(items.map((item) => item.id));
+          initializedIdsRef.current = true;
+        } else {
+          const newlyAdded = items.filter(
+            (item) => !knownIdsRef.current.has(item.id)
+          );
+          if (newlyAdded.length > 0) {
+            for (const item of newlyAdded) {
+              knownIdsRef.current.add(item.id);
             }
-
-            if (eventName === 'new-booking' && dataLine) {
-              try {
-                const newItem = JSON.parse(dataLine) as AdminBookingItem;
-                setBookings((prev) => {
-                  if (prev.some((b) => b.id === newItem.id)) return prev;
-                  return [newItem, ...prev];
-                });
-                setLiveAlert(newItem);
-                playNotificationChime();
-
-                if (
-                  typeof window !== 'undefined' &&
-                  'Notification' in window &&
-                  Notification.permission === 'granted'
-                ) {
-                  try {
-                    new Notification('نوبت جدید ثبت شد | کلینیک سوگند', {
-                      body: `${newItem.fullName} · ${newItem.treatment} · ${toPersianDigits(
-                        newItem.day
-                      )} ${JALALI_MONTHS[newItem.month - 1]} · ${toPersianDigits(
-                        newItem.mobile
-                      )}`,
-                    });
-                  } catch {
-                    // Ignore restricted browser frames
-                  }
-                }
-              } catch {
-                // Ignore malformed event JSON
-              }
-            }
+            const newest = newlyAdded[0];
+            setLiveAlert(newest);
+            playNotificationChime();
+            triggerBrowserNotification(newest);
           }
         }
+
+        setBookings(items);
       } catch {
-        if (!abortController.signal.aborted) {
-          reconnectTimer = window.setTimeout(() => {
-            void connectStream(activeToken);
-          }, 3000);
+        if (isInitial) {
+          setFetchError('ارتباط با سرور برای دریافت نوبت‌ها برقرار نشد.');
+        }
+      } finally {
+        if (isInitial) {
+          setLoadingBookings(false);
         }
       }
+    },
+    []
+  );
+
+  // Initial fetch + lightweight 5-second D1 polling compatible with Cloudflare Pages Free Plan
+  useEffect(() => {
+    if (!token) {
+      initializedIdsRef.current = false;
+      knownIdsRef.current = new Set();
+      return;
     }
 
-    void connectStream(token);
+    void syncBookings(token, true);
 
-    return () => {
-      abortController.abort();
-      if (reconnectTimer !== null) {
-        window.clearTimeout(reconnectTimer);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncBookings(token, false);
+      }
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncBookings(token, false);
       }
     };
-  }, [token, fetchBookings]);
+
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [token, syncBookings]);
 
   const handleAuthSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -321,6 +316,7 @@ export default function HiddenAdminPanel() {
     }
 
     if (res.ok) {
+      knownIdsRef.current.delete(bookingId);
       setBookings((prev) => prev.filter((item) => item.id !== bookingId));
     }
   };
@@ -471,6 +467,7 @@ export default function HiddenAdminPanel() {
                 setToken(null);
                 setBookings([]);
                 setLiveAlert(null);
+                setFetchError(null);
               }}
               className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl text-xs font-medium bg-white border border-stone-200 text-stone-700 hover:text-stone-900 cursor-pointer whitespace-nowrap"
             >
@@ -508,6 +505,12 @@ export default function HiddenAdminPanel() {
             >
               <X className="w-4 h-4" />
             </button>
+          </div>
+        )}
+
+        {fetchError && (
+          <div className="rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 p-4 text-xs">
+            {fetchError}
           </div>
         )}
 
