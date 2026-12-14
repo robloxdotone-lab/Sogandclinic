@@ -1,41 +1,9 @@
-import { useEffect, useState } from 'react';
 import CherryBlossomRain from './components/CherryBlossomRain';
 import CustomerReviews from './components/CustomerReviews';
 import ErrorBoundary from './components/ErrorBoundary';
-import HiddenAdminPanel from './components/HiddenAdminPanel';
 import LiquidGlassBooking from './components/LiquidGlassBooking';
 
-function isHiddenAdminRoute(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.location.pathname === '/admin' ||
-    window.location.hash === '#/admin'
-  );
-}
-
 export default function App() {
-  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
-    isHiddenAdminRoute()
-  );
-
-  useEffect(() => {
-    const syncRoute = () => setIsAdminRoute(isHiddenAdminRoute());
-    window.addEventListener('hashchange', syncRoute);
-    window.addEventListener('popstate', syncRoute);
-    return () => {
-      window.removeEventListener('hashchange', syncRoute);
-      window.removeEventListener('popstate', syncRoute);
-    };
-  }, []);
-
-  if (isAdminRoute) {
-    return (
-      <ErrorBoundary>
-        <HiddenAdminPanel />
-      </ErrorBoundary>
-    );
-  }
-
   return (
     <ErrorBoundary>
       <main className="relative min-h-screen bg-[#F6F5F2] text-stone-900">

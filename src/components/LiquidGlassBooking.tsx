@@ -128,7 +128,20 @@ export default function LiquidGlassBooking() {
         }),
       });
 
-      const data = (await response.json()) as BookingRecord & { error?: string };
+      const rawText = await response.text();
+      let data: (Partial<BookingRecord> & { error?: string }) | null = null;
+      try {
+        data = JSON.parse(rawText) as Partial<BookingRecord> & { error?: string };
+      } catch {
+        data = null;
+      }
+
+      if (!data) {
+        setIsSubmitting(false);
+        setSubmitError('پاسخ معتبری از سرور دریافت نشد. لطفاً دوباره تلاش کنید.');
+        return;
+      }
+
       if (!response.ok) {
         setIsSubmitting(false);
         setSubmitError(data.error || 'ثبت نوبت با خطا مواجه شد.');
@@ -136,14 +149,14 @@ export default function LiquidGlassBooking() {
       }
 
       const record: BookingRecord = {
-        id: data.id,
-        treatment: data.treatment,
-        month: data.month,
-        day: data.day,
-        year: data.year,
-        fullName: data.fullName,
-        mobile: data.mobile,
-        createdAt: data.createdAt,
+        id: data.id ?? `bk_${Date.now()}`,
+        treatment: (data.treatment as SkincareService) ?? treatment,
+        month: data.month ?? selectedMonth,
+        day: data.day ?? selectedDay,
+        year: data.year ?? safeYear,
+        fullName: data.fullName ?? trimmedName,
+        mobile: data.mobile ?? normalizedMobile,
+        createdAt: data.createdAt ?? new Date().toISOString(),
       };
 
       try {
